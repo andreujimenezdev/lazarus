@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Permite tráfico HTTP en claro: el panel de Lazarus en la LAN se sirve por HTTP.
+  Para acceso remoto usa Tailscale (ya cifrado) o HTTPS con certificado.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Compatibilidad de dispositivos
+    url: https://github.com/TU_USUARIO/lazarus/discussions
+    about: Comparte qué tal funciona Lazarus en tu modelo de móvil.
+  - name: Reportar una vulnerabilidad de seguridad
+    url: https://github.com/TU_USUARIO/lazarus/security/advisories/new
+    about: No abras un issue público; usa el reporte privado.

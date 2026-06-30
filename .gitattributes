@@ -1,0 +1,21 @@
+# Normaliza los finales de línea para que el repo sea reproducible en cualquier
+# sistema. Los scripts de shell DEBEN ser LF: con CRLF, bash en Termux falla con
+# "$'\r': command not found" y errores de sintaxis (nos pasó al desplegar).
+* text=auto eol=lf
+
+# Scripts nativos de Windows: conservan CRLF.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binarios: que Git no toque su contenido.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.apk binary
+*.tar binary
+*.gz binary
+*.zip binary
