@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatBytes } from "../api/format.js";
+import { useDialogs } from "./Dialog.jsx";
+import { EmptyState, FilesSkeleton } from "./States.jsx";
 import {
   IconUp,
   IconFolder,
@@ -93,6 +95,7 @@ export function FilesPanel({ token, target }) {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState(() => new Set());
   const [thumbFail, setThumbFail] = useState(() => new Set());
+  const { confirm, prompt, dialog } = useDialogs();
   const fileInputRef = useRef(null);
   const hlRef = useRef(null);
   const dragDepth = useRef(0);
@@ -236,12 +239,13 @@ export function FilesPanel({ token, target }) {
   async function bulkDelete() {
     const names = [...selected];
     if (names.length === 0) return;
-    if (
-      !window.confirm(
-        `¿Borrar ${names.length} elemento${names.length === 1 ? "" : "s"}? Esta acción no se puede deshacer.`,
-      )
-    )
-      return;
+    const ok = await confirm({
+      title: `Borrar ${names.length} elemento${names.length === 1 ? "" : "s"}`,
+      message: `Se van a borrar ${names.length} elemento${names.length === 1 ? "" : "s"} de esta carpeta. Esta acción no se puede deshacer.`,
+      confirmLabel: "Borrar",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     setError("");
     try {
@@ -268,10 +272,14 @@ export function FilesPanel({ token, target }) {
   async function bulkMove() {
     const names = [...selected];
     if (names.length === 0) return;
-    const to = window.prompt(
-      `Mover ${names.length} elemento${names.length === 1 ? "" : "s"} a (ruta de carpeta relativa a la raíz, vacío = raíz):`,
-      path,
-    );
+    const to = await prompt({
+      title: `Mover ${names.length} elemento${names.length === 1 ? "" : "s"}`,
+      label: "Carpeta de destino (ruta relativa a la raíz; vacío = raíz)",
+      initial: path,
+      placeholder: "p. ej. Media/Series",
+      confirmLabel: "Mover",
+      allowEmpty: true,
+    });
     if (to === null) return;
     setBusy(true);
     setError("");
@@ -317,8 +325,13 @@ export function FilesPanel({ token, target }) {
   }
 
   async function handleRename(item) {
-    const name = window.prompt("Nuevo nombre:", item.name);
-    if (!name || name === item.name) return;
+    const name = await prompt({
+      title: "Renombrar",
+      label: "Nuevo nombre",
+      initial: item.name,
+      confirmLabel: "Renombrar",
+    });
+    if (name === null || name === "" || name === item.name) return;
     setBusy(true);
     setError("");
     try {
@@ -340,10 +353,14 @@ export function FilesPanel({ token, target }) {
   }
 
   async function handleMove(item) {
-    const to = window.prompt(
-      "Mover a (ruta de carpeta relativa a la raíz, vacío = raíz):",
-      path,
-    );
+    const to = await prompt({
+      title: `Mover «${item.name}»`,
+      label: "Carpeta de destino (ruta relativa a la raíz; vacío = raíz)",
+      initial: path,
+      placeholder: "p. ej. Media/Peliculas",
+      confirmLabel: "Mover",
+      allowEmpty: true,
+    });
     if (to === null) return;
     setBusy(true);
     setError("");
@@ -366,8 +383,13 @@ export function FilesPanel({ token, target }) {
   }
 
   async function handleMkdir() {
-    const name = window.prompt("Nombre de la nueva carpeta:");
-    if (!name) return;
+    const name = await prompt({
+      title: "Nueva carpeta",
+      label: "Nombre de la carpeta",
+      placeholder: "p. ej. Nueva carpeta",
+      confirmLabel: "Crear",
+    });
+    if (name === null || name === "") return;
     setBusy(true);
     setError("");
     try {
@@ -390,8 +412,13 @@ export function FilesPanel({ token, target }) {
 
   async function handleDelete(item) {
     const full = path ? `${path}/${item.name}` : item.name;
-    if (!window.confirm(`¿Borrar "${item.name}"? Esta acción no se puede deshacer.`))
-      return;
+    const ok = await confirm({
+      title: `Borrar «${item.name}»`,
+      message: "Esta acción no se puede deshacer.",
+      confirmLabel: "Borrar",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     setError("");
     try {
@@ -603,7 +630,7 @@ export function FilesPanel({ token, target }) {
       {error && <p className="dl__error">{error}</p>}
 
       {loading ? (
-        <p className="hint">Cargando…</p>
+        <FilesSkeleton />
       ) : (
         <div className="files__list">
           {path && (
@@ -618,23 +645,17 @@ export function FilesPanel({ token, target }) {
             </button>
           )}
           {items.length === 0 && (
-            <div className="files__empty">
-              <span className="files__empty-icon">
-                <IconFolder size={26} />
-              </span>
-              <p className="files__empty-title">Carpeta vacía</p>
-              <p className="files__empty-hint">
-                Arrastra archivos aquí o usa <strong>Subir</strong> para añadirlos.
-              </p>
-            </div>
+            <EmptyState
+              icon={<IconFolder size={26} />}
+              title="Carpeta vacía"
+              hint="Arrastra archivos aquí o usa Subir para añadirlos."
+            />
           )}
           {items.length > 0 && visible.length === 0 && (
-            <div className="files__empty">
-              <p className="files__empty-title">Sin resultados</p>
-              <p className="files__empty-hint">
-                Ningún elemento de esta carpeta coincide con «{filter}».
-              </p>
-            </div>
+            <EmptyState
+              title="Sin resultados"
+              hint={`Ningún elemento de esta carpeta coincide con «${filter}».`}
+            />
           )}
           {visible.map((item) => {
             const kind = item.type === "file" ? fileKind(item.name) : null;
@@ -781,6 +802,8 @@ export function FilesPanel({ token, target }) {
           </div>
         </div>
       )}
+
+      {dialog}
     </div>
   );
 }

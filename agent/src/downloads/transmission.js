@@ -117,12 +117,45 @@ export async function listDownloads() {
 }
 
 // Heurística para separar series de películas a partir del nombre del torrent:
-// patrones SxxExx, 1x03, "temporada", "season", "capítulo", "episodio".
+// patrones SxxExx, 1x03, "temporada", "season", "capítulo", "episodio" y el
+// formato "Cap.101" / "Cap 101" muy habitual en releases en español.
 const SERIES_RE =
-  /(?:^|[^a-z])s\d{1,2}\s?e\d{1,2}(?:[^a-z]|$)|\b\d{1,2}x\d{2}\b|temporada|\bseason\b|cap[ií]tulo|episodi/i;
+  /(?:^|[^a-z])s\d{1,2}\s?e\d{1,2}(?:[^a-z]|$)|\b\d{1,2}x\d{2}\b|temporada|\bseason\b|cap[ií]tulo|episodi|\bcap\.?\s?\d{1,3}\b/i;
 
 export function classifyMedia(name) {
   return name && SERIES_RE.test(name) ? "Series" : "Películas";
+}
+
+/**
+ * Extrae el nombre de la serie a partir del nombre del torrent, para agrupar
+ * todos sus episodios en una sola carpeta (Media/Series/<nombre>).
+ *
+ * Estrategia: quita los corchetes (calidad, "[Cap.101]", idioma…) y recorta a
+ * partir de patrones de episodio sin corchetes (S01E02, 1x03, "Cap.101",
+ * "temporada 2"). Lo que queda es el nombre de la serie. Sanitiza caracteres
+ * no válidos para sistema de ficheros.
+ *
+ *   "33 Dias [HDTV 720p][Cap.101]"      -> "33 Dias"
+ *   "Margo necesita dinero [Cap.102]"   -> "Margo necesita dinero"
+ *   "Show.Name.S01E02.1080p.WEB"        -> "Show Name"
+ *   "Una Serie 1x03 Espanol"            -> "Una Serie"
+ */
+export function seriesShowName(name) {
+  if (!name) return null;
+  let s = String(name);
+  // 1) Quitar bloques entre corchetes (calidad, Cap.xxx, idioma, etc.).
+  s = s.replace(/\[[^\]]*\]/g, " ");
+  // 2) Recortar a partir de marcadores de episodio sin corchetes.
+  s = s.replace(/[\.\s_\-]*s\d{1,2}\s?e\d{1,2}.*$/i, " ");
+  s = s.replace(/[\.\s_\-]*\d{1,2}x\d{2}.*$/i, " ");
+  s = s.replace(/[\.\s_\-]*cap\.?\s?\d{1,3}.*$/i, " ");
+  s = s.replace(/[\.\s_\-]*temporada\b.*$/i, " ");
+  s = s.replace(/[\.\s_\-]*\bseason\b.*$/i, " ");
+  // 3) Separadores comunes a espacios y limpieza.
+  s = s.replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
+  // 4) Sanitizar caracteres no válidos para carpetas.
+  s = s.replace(/[\\/:*?"<>|]/g, "").trim();
+  return s || null;
 }
 
 /** Nombre legible de un magnet (parámetro dn), o null. */
@@ -161,12 +194,19 @@ export function torrentName(buf) {
 
 // Elige la subcarpeta de Media (Películas/Series) según el nombre y la crea.
 // Si la organización está desactivada o algo falla, cae en la raíz de Media.
+// Con groupSeries activo, las series se agrupan en Media/Series/<nombre serie>.
 async function targetDir(name) {
-  if (getSettings().organizeMedia === false) {
+  const settings = getSettings();
+  if (settings.organizeMedia === false) {
     return safeMediaDir();
   }
   try {
-    return await ensureMediaSubdir(classifyMedia(name));
+    const kind = classifyMedia(name);
+    if (kind === "Series" && settings.groupSeries !== false) {
+      const show = seriesShowName(name);
+      if (show) return await ensureMediaSubdir(`Series/${show}`);
+    }
+    return await ensureMediaSubdir(kind);
   } catch {
     return safeMediaDir();
   }

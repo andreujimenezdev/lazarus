@@ -27,6 +27,11 @@ function defaults() {
     // Clasifica automáticamente las descargas en Media/Películas y Media/Series
     // según el nombre del torrent. Desactívalo para descargar todo en Media.
     organizeMedia: true,
+    // Cuando organizeMedia está activo, agrupa los episodios de una misma serie
+    // en una subcarpeta por serie (Media/Series/<nombre>) para que Jellyfin los
+    // organice como una sola serie con varios episodios en vez de entradas
+    // sueltas. Desactívalo si la heurística de nombre no encaja con tus releases.
+    groupSeries: true,
     // Galería de fotos: carpetas (relativas a la raíz) a escanear y subcarpetas
     // a excluir. Por defecto DCIM (cámara + capturas en Android).
     gallery: {

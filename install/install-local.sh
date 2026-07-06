@@ -66,6 +66,16 @@ say "Compilando el panel web..."
 
 # Persistencia (capa 1): servicio supervisado con termux-services (runit).
 say "Configurando el servicio supervisado (auto-reinicio)..."
+
+# Permitir que el launcher arranque el agente por RUN_COMMAND si lo encuentra
+# caido, sin sacar Termux a primer plano. Idempotente.
+mkdir -p "$HOME/.termux"
+touch "$HOME/.termux/termux.properties"
+if ! grep -q '^allow-external-apps=true' "$HOME/.termux/termux.properties"; then
+  printf '\nallow-external-apps=true\n' >> "$HOME/.termux/termux.properties"
+fi
+termux-reload-settings >/dev/null 2>&1 || true
+
 SVC_DIR="$PREFIX/var/service/lazarus"
 mkdir -p "$SVC_DIR/log"
 cat > "$SVC_DIR/run" <<EOF

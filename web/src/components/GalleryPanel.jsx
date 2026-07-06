@@ -7,6 +7,7 @@ import {
   IconHome,
   IconCheck,
 } from "./icons.jsx";
+import { EmptyState, GallerySkeleton } from "./States.jsx";
 
 /**
  * Galería de fotos estilo Immich sobre el NAS. Pide al agente la lista de
@@ -146,18 +147,13 @@ export function GalleryPanel({ token }) {
       {error && <p className="dl__error">{error}</p>}
 
       {loading ? (
-        <p className="hint">Cargando fotos…</p>
+        <GallerySkeleton />
       ) : !error && items.length === 0 ? (
-        <div className="files__empty">
-          <span className="files__empty-icon">
-            <IconGallery size={26} />
-          </span>
-          <p className="files__empty-title">No hay fotos</p>
-          <p className="files__empty-hint">
-            No se encontraron imágenes en las carpetas seleccionadas. Pulsa{" "}
-            <strong>Carpetas</strong> para elegir dónde buscar.
-          </p>
-        </div>
+        <EmptyState
+          icon={<IconGallery size={26} />}
+          title="No hay fotos"
+          hint="No se encontraron imágenes en las carpetas seleccionadas. Pulsa Carpetas para elegir dónde buscar."
+        />
       ) : (
         groups.map((group) => (
           <div className="gallery__group" key={group.label}>

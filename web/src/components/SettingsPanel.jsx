@@ -118,6 +118,22 @@ export function SettingsPanel({ token }) {
           o <code>/Series</code> según el nombre del torrent (patrones SxxExx, 1x03,
           temporada, season…). Desactívalo para descargar todo en la carpeta de medios.
         </small>
+        <label className="switch">
+          <input
+            type="checkbox"
+            checked={settings.groupSeries !== false}
+            disabled={settings.organizeMedia === false}
+            onChange={(e) => setField(["groupSeries"], e.target.checked)}
+          />
+          <span>Agrupar episodios de una misma serie en una carpeta</span>
+        </label>
+        <small className="field__hint">
+          Los capítulos de una serie van a{" "}
+          <code>{settings.mediaDir || "Media"}/Series/&lt;nombre de la serie&gt;</code>{" "}
+          en vez de quedar sueltos, para que Jellyfin los organice como una sola serie
+          con varios episodios. Si el nombre detectado no encaja con tus releases,
+          desactívalo y cada capítulo irá a <code>/Series</code> directamente.
+        </small>
       </fieldset>
 
       <fieldset className="settings__group">

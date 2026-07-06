@@ -4,6 +4,7 @@ import {
   classifyMedia,
   magnetName,
   torrentName,
+  seriesShowName,
 } from "../src/downloads/transmission.js";
 
 test("classifyMedia: detecta series por patrón SxxExx", () => {
@@ -21,6 +22,44 @@ test("classifyMedia: detecta series por palabras clave (es/en)", () => {
   assert.equal(classifyMedia("Breaking Bad Season 1 Complete"), "Series");
   assert.equal(classifyMedia("Serie Capítulo 5"), "Series");
   assert.equal(classifyMedia("Algo episodio final"), "Series");
+});
+
+test("classifyMedia: detecta series por patrón Cap.xxx (releases ES)", () => {
+  assert.equal(classifyMedia("33 Dias [HDTV 720p][Cap.101]"), "Series");
+  assert.equal(classifyMedia("Margo necesita dinero [HDTV][Cap.102]"), "Series");
+  assert.equal(classifyMedia("Una Serie Cap 103 Espanol"), "Series");
+  assert.equal(classifyMedia("OtraSerie Cap103"), "Series");
+});
+
+test("seriesShowName: extrae el nombre de la serie (corchetes Cap.xxx)", () => {
+  assert.equal(
+    seriesShowName("33 Dias [HDTV 720p][Cap.101]"),
+    "33 Dias",
+  );
+  assert.equal(
+    seriesShowName("Margo necesita dinero [HDTV][Cap.102]"),
+    "Margo necesita dinero",
+  );
+  assert.equal(
+    seriesShowName("Margo tiene problemas de dinero [HDTV][Cap.106]"),
+    "Margo tiene problemas de dinero",
+  );
+});
+
+test("seriesShowName: extrae el nombre con patrones sin corchetes", () => {
+  assert.equal(seriesShowName("Show.Name.S01E02.1080p.WEB"), "Show Name");
+  assert.equal(seriesShowName("Una Serie 1x03 Espanol"), "Una Serie");
+  assert.equal(seriesShowName("La Casa Temporada 2 Completa"), "La Casa");
+  assert.equal(seriesShowName("Breaking Bad Season 1"), "Breaking Bad");
+});
+
+test("seriesShowName: sanitiza caracteres no válidos para carpetas", () => {
+  assert.equal(seriesShowName("Serie: Nombre [Cap.101]"), "Serie Nombre");
+});
+
+test("seriesShowName: devuelve null sin nombre", () => {
+  assert.equal(seriesShowName(null), null);
+  assert.equal(seriesShowName(""), null);
 });
 
 test("classifyMedia: las películas no se clasifican como series", () => {

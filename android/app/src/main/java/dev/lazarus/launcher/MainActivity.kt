@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -49,6 +50,13 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             fileChooserCallback?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
             fileChooserCallback = null
+        }
+
+    // Permisión RUN_COMMAND de Termux: se pide solo cuando el agente está caído
+    // al abrir Lazarus. Concedido una vez, los siguientes arranques son silenciosos.
+    private val runCommandPerm =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) sendRunCommand() else startTermuxActivityFallback()
         }
 
     companion object {
@@ -107,6 +115,14 @@ class MainActivity : ComponentActivity() {
         // por defecto. Mantén pulsado para cambiarla (p. ej. a la IP de la LAN).
         val url = prefs.getString("server_url", null)
         webView.loadUrl(if (url.isNullOrBlank()) DEFAULT_URL else url)
+
+        // Si el panel apunta al agente local, nos aseguramos de que esté vivo:
+        // si al abrir Lazarus no responde, lo arrancamos dentro de Termux sin
+        // sacar Termux a primer plano (RUN_COMMAND). Así el usuario no ve nunca
+        // la pantalla de "sin conexión" por un agente caído.
+        if (url.isNullOrBlank() || url.startsWith(AGENT)) {
+            ensureAgentRunning()
+        }
 
         handleTorrentIntent(intent)
     }
@@ -219,6 +235,123 @@ class MainActivity : ComponentActivity() {
         }
         sb.append("\"")
         return sb.toString()
+    }
+
+    /**
+     * Comprueba si el agente responde en loopback y, si no, lo arranca dentro de
+     * Termux. Estrategia por capas para no depender de un solo mecanismo:
+     *   1) Margen inicial por si está levantándose.
+     *   2) RUN_COMMAND (silencioso, sin sacar Termux a primer plano). Requiere que
+     *      Termux lo permita; si no, no hace nada.
+     *   3) Si tras unos segundos sigue caído, abrir Termux a primer plano: su
+     *      shell de login arranca runsvdir → servicio lazarus. Es el fallback
+     *      robusto (solo visible un instante).
+     * En cuanto el agente responde, recarga el WebView y devuelve el launcher a
+     * primer plano (el fallback pudo dejar a Termux encima).
+     */
+    private fun ensureAgentRunning() {
+        thread {
+            // 1) Margen inicial: hasta 3s por si está levantándose.
+            for (i in 1..3) {
+                if (healthOk()) return@thread
+                Thread.sleep(1000)
+            }
+            // 2) Intento silencioso vía RUN_COMMAND (pedirá permiso la 1.ª vez).
+            runOnUiThread { requestRunCommandAndStart() }
+            for (i in 1..6) {
+                Thread.sleep(1000)
+                if (healthOk()) { reloadAndReturn(); return@thread }
+            }
+            // 3) Sigue caído: fallback robusto abriendo Termux a primer plano.
+            runOnUiThread { startTermuxActivityFallback() }
+            for (i in 1..25) {
+                Thread.sleep(1000)
+                if (healthOk()) { reloadAndReturn(); return@thread }
+            }
+            // Si ni así: el panel ya mostrará "Sin conexión" con reintentar.
+        }
+    }
+
+    /** Recarga el panel y asegura que el launcher quede a primer plano. */
+    private fun reloadAndReturn() {
+        runOnUiThread {
+            webView.reload()
+            try {
+                val intent = Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                }
+                startActivity(intent)
+            } catch (e: Exception) {
+                // Si no se puede reordenar, al menos el WebView ya recargó.
+            }
+        }
+    }
+
+    /** ¿El agente responde OK en loopback? */
+    private fun healthOk(): Boolean =
+        try {
+            val conn =
+                (URL("$AGENT/api/health").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 1500
+                    readTimeout = 1500
+                    useCaches = false
+                    requestMethod = "GET"
+                }
+            conn.responseCode in 200..299
+        } catch (e: Exception) {
+            false
+        }
+
+    private fun requestRunCommandAndStart() {
+        val perm = "com.termux.permission.RUN_COMMAND"
+        if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) {
+            sendRunCommand()
+        } else {
+            runCommandPerm.launch(perm)
+        }
+    }
+
+    /**
+     * Envía a Termux un comando que arranca runsvdir (si no estaba) y sube el
+     * servicio lazarus. RUN_COMMAND_BACKGROUND=true lo ejecuta sin mostrar la
+     * terminal, así Termux no salta a primer plano. Es best-effort: si Termux no
+     * lo permite o falla, ensureAgentRunning cae al fallback de abrir Termux.
+     */
+    private fun sendRunCommand() {
+        try {
+            // Arranque autónomo: arranca runsvdir directamente si no hay ninguno,
+            // y sube el servicio. No depende de start-services.sh ni de $PATH.
+            val cmd = (
+                "SVDIR=\${PREFIX:-/data/data/com.termux/files/usr}/var/service; " +
+                    "pgrep -f \"runsvdir \$SVDIR\" >/dev/null 2>&1 " +
+                    "|| nohup \${PREFIX:-/data/data/com.termux/files/usr}/bin/runsvdir \"\$SVDIR\" >/dev/null 2>&1 & " +
+                    "sleep 3; \${PREFIX:-/data/data/com.termux/files/usr}/bin/sv up lazarus 2>/dev/null; true"
+                )
+            val intent = Intent("com.termux.RUN_COMMAND").apply {
+                setClassName("com.termux", "com.termux.app.RunCommandService")
+                putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/sh")
+                putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", cmd))
+                putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+                putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+            }
+            startService(intent)
+        } catch (e: Exception) {
+            // No fatal: ensureAgentRunning tiene el fallback de abrir Termux.
+        }
+    }
+
+    /** Plan B si RUN_COMMAND no está disponible o el permiso se niega: abrir
+     *  Termux (su shell login arranca start-services.sh → runsvdir → agente). */
+    private fun startTermuxActivityFallback() {
+        try {
+            val intent = Intent().apply {
+                setClassName("com.termux", "com.termux.app.TermuxActivity")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            // Sin Termux no hay nada que hacer; el panel ya muestra "sin conexión".
+        }
     }
 
     private fun askForUrl() {

@@ -442,6 +442,9 @@ function sanitizeSettingsPatch(body, current) {
   if ("organizeMedia" in body) {
     patch.organizeMedia = Boolean(body.organizeMedia);
   }
+  if ("groupSeries" in body) {
+    patch.groupSeries = Boolean(body.groupSeries);
+  }
   if (body.gallery && typeof body.gallery === "object") {
     // Carpetas de la galería: rutas relativas seguras (sin absolutos ni "..").
     const cleanList = (arr) =>
@@ -550,8 +553,22 @@ app.delete("/api/alerts", (req, res) => {
 
 const webDist = path.resolve(__dirname, "../../web/dist");
 if (fs.existsSync(webDist)) {
-  app.use(express.static(webDist));
+  // Los assets de Vite llevan hash en el nombre: se pueden cachear largo tiempo.
+  app.use(
+    express.static(webDist, {
+      maxAge: "1y",
+      immutable: true,
+      setHeaders: (res, filePath) => {
+        // El index.html NO: sin caché, para que una actualización referencie
+        // siempre los assets nuevos y el usuario no se quede con la UI anterior.
+        if (path.basename(filePath) === "index.html") {
+          res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        }
+      },
+    }),
+  );
   app.get("*", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     res.sendFile(path.join(webDist, "index.html"));
   });
 }
@@ -655,13 +672,16 @@ function monitorThresholds(system, battery) {
       cooldownMs: 5 * 60 * 1000,
     });
   }
-  const temp = system?.cpuTemp ?? battery?.temperature;
-  if (typeof temp === "number" && temp >= getSettings().batteryTempWarning) {
+  // Alerta de CPU/SoC con un límite realista: un procesador vive holgadamente
+  // entre 40 y 70°C, así que solo avisamos cuando de verdad está caliente. La
+  // temperatura de batería tiene su propia alerta (umbral batteryTempWarning).
+  const cpuTemp = system?.cpuTemp;
+  if (typeof cpuTemp === "number" && cpuTemp >= 85) {
     raiseAlert({
       source: "system",
       level: "warn",
       code: "temp-high",
-      message: `Temperatura alta (${temp}°C). Mejora la ventilación del dispositivo.`,
+      message: `Temperatura de CPU alta (${cpuTemp}°C). Mejora la ventilación del dispositivo.`,
       cooldownMs: 5 * 60 * 1000,
     });
   }

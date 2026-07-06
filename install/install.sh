@@ -2,11 +2,11 @@
 #
 # Instalador de Lazarus para Termux.
 # Uso:
-#   curl -fsSL https://raw.githubusercontent.com/TU_USUARIO/lazarus/main/install/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/andreujimenezdev/lazarus/main/install/install.sh | bash
 #
 set -euo pipefail
 
-REPO_URL="${LAZARUS_REPO:-https://github.com/TU_USUARIO/lazarus.git}"
+REPO_URL="${LAZARUS_REPO:-https://github.com/andreujimenezdev/lazarus.git}"
 INSTALL_DIR="${LAZARUS_DIR:-$HOME/lazarus}"
 
 say() { printf "\033[1;32m[lazarus]\033[0m %s\n" "$1"; }
@@ -80,6 +80,16 @@ say "Compilando el panel web..."
 # Persistencia (capa 1): servicio supervisado con termux-services (runit).
 # runsv reinicia el agente automaticamente si se cae.
 say "Configurando el servicio supervisado (auto-reinicio)..."
+
+# Permitir que el launcher (app nativa) arranque el agente por RUN_COMMAND si lo
+# encuentra caido al abrir Lazarus, sin sacar Termux a primer plano. Idempotente.
+mkdir -p "$HOME/.termux"
+touch "$HOME/.termux/termux.properties"
+if ! grep -q '^allow-external-apps=true' "$HOME/.termux/termux.properties"; then
+  printf '\nallow-external-apps=true\n' >> "$HOME/.termux/termux.properties"
+fi
+termux-reload-settings >/dev/null 2>&1 || true
+
 SVC_DIR="$PREFIX/var/service/lazarus"
 mkdir -p "$SVC_DIR/log"
 cat > "$SVC_DIR/run" <<EOF

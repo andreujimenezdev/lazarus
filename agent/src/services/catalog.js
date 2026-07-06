@@ -71,7 +71,7 @@ export const catalog = [
     ],
     port: 80,
     docsUrl:
-      "https://github.com/TU_USUARIO/lazarus/blob/main/services/pihole/README.md",
+      "https://github.com/andreujimenezdev/lazarus/blob/main/services/pihole/README.md",
     requiresProot: true,
   },
   {
@@ -83,7 +83,7 @@ export const catalog = [
       "Servidor multimedia libre: organiza y reproduce en streaming tus pelis y series en cualquier dispositivo. Apúntalo a tu carpeta de descargas. La reproducción directa va fina; el transcodificado pesado depende de la potencia del aparato.",
     icon: "film",
     detect: "command -v jellyfin",
-    isRunning: "pgrep -f '[j]ellyfin' >/dev/null && echo running",
+    isRunning: "pgrep -f '[j]ellyfin.dll' >/dev/null && echo running",
     steps: [
       {
         name: "Instalando runtime .NET",
@@ -94,11 +94,16 @@ export const catalog = [
         run: "pkg install -y jellyfin-server",
       },
     ],
-    start: "jellyfin",
-    stop: "pkill -f jellyfin",
+    // En Termux el apphost de Jellyfin no localiza el runtime por sí solo
+    // (falla con "Failed to resolve libhostfxr.so"). Arrancamos con el host
+    // `dotnet` y le indicamos dónde está .NET vía DOTNET_ROOT. El ${PREFIX}
+    // con fallback cubre el caso de que el servicio no herede el entorno Termux.
+    start:
+      'P="${PREFIX:-/data/data/com.termux/files/usr}"; DOTNET_ROOT="$P/lib/dotnet" exec dotnet "$P/lib/jellyfin/jellyfin.dll"',
+    stop: "pkill -f jellyfin.dll",
     port: 8096,
     docsUrl:
-      "https://github.com/TU_USUARIO/lazarus/blob/main/services/jellyfin/README.md",
+      "https://github.com/andreujimenezdev/lazarus/blob/main/services/jellyfin/README.md",
     requiresProot: false,
   },
   {
@@ -131,7 +136,7 @@ export const catalog = [
     stop: "pkill -f minidlnad",
     port: 8200,
     docsUrl:
-      "https://github.com/TU_USUARIO/lazarus/blob/main/services/minidlna/README.md",
+      "https://github.com/andreujimenezdev/lazarus/blob/main/services/minidlna/README.md",
     requiresProot: false,
   },
   {
@@ -159,7 +164,7 @@ export const catalog = [
     stop: "pkill -f syncthing",
     port: 8384,
     docsUrl:
-      "https://github.com/TU_USUARIO/lazarus/blob/main/services/syncthing/README.md",
+      "https://github.com/andreujimenezdev/lazarus/blob/main/services/syncthing/README.md",
     requiresProot: false,
   },
   {
@@ -200,7 +205,7 @@ export const catalog = [
     stop: "pkill -f photoprism",
     port: 2342,
     docsUrl:
-      "https://github.com/TU_USUARIO/lazarus/blob/main/services/photoprism/README.md",
+      "https://github.com/andreujimenezdev/lazarus/blob/main/services/photoprism/README.md",
     requiresProot: true,
   },
   {
@@ -226,7 +231,7 @@ export const catalog = [
     stop: "pkill -f transmission-daemon",
     port: 9091,
     docsUrl:
-      "https://github.com/TU_USUARIO/lazarus/blob/main/services/transmission/README.md",
+      "https://github.com/andreujimenezdev/lazarus/blob/main/services/transmission/README.md",
     requiresProot: false,
   },
   {
@@ -258,7 +263,7 @@ export const catalog = [
     stop: "pkill -f tailscaled",
     port: null,
     docsUrl:
-      "https://github.com/TU_USUARIO/lazarus/blob/main/services/tailscale/README.md",
+      "https://github.com/andreujimenezdev/lazarus/blob/main/services/tailscale/README.md",
     requiresProot: false,
   },
   {
@@ -301,7 +306,7 @@ export const catalog = [
     stop: "pkill -f AdGuardHome",
     port: 3000,
     docsUrl:
-      "https://github.com/TU_USUARIO/lazarus/blob/main/services/adguardhome/README.md",
+      "https://github.com/andreujimenezdev/lazarus/blob/main/services/adguardhome/README.md",
     requiresProot: true,
   },
 ];

@@ -109,12 +109,19 @@ function normalizeTemp(value) {
   return t;
 }
 
+// Nombres de zona que corresponden a la CPU/SoC. El kernel expone decenas de
+// zonas (batería, PMIC, módem, cámara, "skin"/carcasa…) y muchas están calientes
+// o mal calibradas; quedarnos con el máximo de TODAS daba lecturas disparatadas
+// (p.ej. un sensor "sys-therm" a 81°C con la CPU real a 40°C).
+const CPU_ZONE_RE = /(?:^|[-_])(?:cpu|cpuss|tsens|mtktscpu|apc|kryo)/i;
+
 /** Temperatura de CPU/SoC leyendo las zonas termicas del kernel. */
 async function getCpuTemp() {
   try {
     const base = "/sys/class/thermal";
     const zones = await fs.readdir(base).catch(() => []);
-    const temps = [];
+    const cpuTemps = [];
+    const allTemps = [];
     for (const zone of zones) {
       if (!zone.startsWith("thermal_zone")) continue;
       const raw = await fs
@@ -122,11 +129,22 @@ async function getCpuTemp() {
         .catch(() => null);
       if (!raw) continue;
       const t = normalizeTemp(Number(raw.trim()));
-      // Descartamos lecturas implausibles (sensores que reportan basura).
-      if (t != null && t > 0 && t < 150) temps.push(t);
+      // Rango plausible de un sensor de temperatura: descarta basura como
+      // -40°C (sensor desconectado) o zonas que en realidad son voltaje/corriente.
+      if (t == null || t < 5 || t > 120) continue;
+      allTemps.push(t);
+      const type = (
+        await fs.readFile(`${base}/${zone}/type`, "utf8").catch(() => "")
+      ).trim();
+      if (CPU_ZONE_RE.test(type)) cpuTemps.push(t);
     }
-    if (!temps.length) return null;
-    return Math.round(Math.max(...temps));
+    // Con zonas de CPU identificadas, el núcleo más caliente es lo relevante.
+    if (cpuTemps.length) return Math.round(Math.max(...cpuTemps));
+    // Sin tipos de CPU fiables, la mediana de las zonas plausibles evita que un
+    // sensor disparatado infle la lectura (mucho más robusto que el máximo).
+    if (!allTemps.length) return null;
+    allTemps.sort((a, b) => a - b);
+    return Math.round(allTemps[Math.floor(allTemps.length / 2)]);
   } catch {
     return null;
   }

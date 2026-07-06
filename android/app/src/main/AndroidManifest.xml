@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Permite al launcher arrancar el agente dentro de Termux (RUN_COMMAND)
+         cuando lo encuentra caído al abrir Lazarus, sin sacar Termux a primer
+         plano. Permiso "peligroso": se pide en caliente solo cuando hace falta. -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
 
     <application
         android:allowBackup="true"

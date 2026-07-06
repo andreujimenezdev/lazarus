@@ -114,7 +114,7 @@ termux-setup-storage   # acepta el permiso que aparece
 ### B.3 — Instalar Lazarus (un comando)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/TU_USUARIO/lazarus/main/install/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/andreujimenezdev/lazarus/main/install/install.sh | bash
 ```
 
 El instalador instala Node.js y Git, descarga Lazarus, compila el panel web y

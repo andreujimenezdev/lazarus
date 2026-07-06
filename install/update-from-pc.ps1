@@ -47,7 +47,15 @@ if (-not $Adb) {
   Err "No encuentro 'adb'. Instala las Android Platform Tools o define `$env:LAZ_ADB."
   exit 1
 }
-function Adb { & $Adb @args }
+# Ejecutamos adb tolerando sus writes a stderr (Warnings de "Activity not
+# started", "tail: No such file" del log, etc.). Con ErrorActionPreference=Stop
+# global, cualquier línea a stderr de un comando nativo se convierte en error
+# fatal y aborta el despliegue; por eso bajamos el umbral solo para adb.
+function Adb {
+  $ea = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try { & $Adb @args 2>&1 } finally { $ErrorActionPreference = $ea }
+}
 
 # --- Validar dispositivo -------------------------------------------------
 Step "Buscando el dispositivo por USB"
@@ -111,6 +119,10 @@ Say "Copiado."
 
 # --- Lanzar la actualizacion dentro de Termux ---------------------------
 Step "Aplicando la actualizacion en Termux"
+# Cerramos posibles overlays (panel de ajustes rápidos, notificaciones) que
+# taparían Termux y harían que el comando tecleado no llegara a la consola.
+Adb -s $serial shell input keyevent KEYCODE_HOME | Out-Null
+Start-Sleep 1
 Adb -s $serial shell input keyevent KEYCODE_WAKEUP | Out-Null
 Adb -s $serial shell am start -n com.termux/.app.TermuxActivity | Out-Null
 Start-Sleep 4

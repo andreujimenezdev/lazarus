@@ -1,6 +1,15 @@
 import { useRef, useState } from "react";
 import { formatBytes, formatSpeed, formatEta } from "../api/format.js";
-import { IconFolderOpen, IconPlay, IconPause, IconClose } from "./icons.jsx";
+import {
+  IconFolderOpen,
+  IconPlay,
+  IconPause,
+  IconClose,
+  IconDownload,
+  IconWarning,
+} from "./icons.jsx";
+import { useDialogs } from "./Dialog.jsx";
+import { EmptyState } from "./States.jsx";
 
 const STATUS_LABEL = {
   stopped: { text: "Pausado", tone: "muted" },
@@ -13,15 +22,22 @@ const STATUS_LABEL = {
   unknown: { text: "—", tone: "muted" },
 };
 
-function DownloadRow({ item, onControl, onReveal }) {
+function DownloadRow({ item, onControl, onReveal, selected, onToggleSelect }) {
   const status = STATUS_LABEL[item.status] ?? STATUS_LABEL.unknown;
   const done = item.percent >= 100;
   const paused = item.status === "stopped";
   const canReveal = done && item.filesPath != null && onReveal;
 
   return (
-    <div className="dl">
+    <div className={`dl ${selected ? "dl--sel" : ""}`}>
       <div className="dl__top">
+        <input
+          type="checkbox"
+          className="dl__check"
+          checked={selected}
+          onChange={() => onToggleSelect(item.id)}
+          aria-label={`Seleccionar ${item.name || "descarga"}`}
+        />
         <span className="dl__name" title={item.name}>
           {item.name || "(obteniendo metadatos…)"}
         </span>
@@ -101,10 +117,66 @@ export function DownloadsPanel({
   const [magnet, setMagnet] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [selected, setSelected] = useState(() => new Set());
+  const [showDone, setShowDone] = useState(false);
   const fileRef = useRef(null);
+  const { confirm, dialog } = useDialogs();
 
   const available = downloads?.available;
   const items = downloads?.items ?? [];
+
+  // Separación entre descargas activas y finalizadas (100% o compartiendo).
+  // Los finalizados se guardan aparte y colapsados para que no ensucien el
+  // listado de lo que está en curso.
+  const activeItems = items.filter((i) => i.percent < 100);
+  const doneItems = items.filter((i) => i.percent >= 100);
+
+  // Solo mantenemos en la selección ids que sigan existiendo (el listado se
+  // refresca por polling y un torrent puede desaparecer).
+  const selectedIds = items.filter((i) => selected.has(i.id)).map((i) => i.id);
+  const allSelected = items.length > 0 && selectedIds.length === items.length;
+
+  function toggleSelect(id) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    setSelected(allSelected ? new Set() : new Set(items.map((i) => i.id)));
+  }
+
+  function clearSelection() {
+    setSelected(new Set());
+  }
+
+  // Aplica una acción (start/stop/remove) a todos los seleccionados.
+  async function bulkControl(action) {
+    if (selectedIds.length === 0) return;
+    if (action === "remove") {
+      const ok = await confirm({
+        title: `Quitar ${selectedIds.length} torrent${selectedIds.length === 1 ? "" : "s"}`,
+        message: `Se eliminan ${selectedIds.length} torrent${selectedIds.length === 1 ? "" : "s"} de la lista. Los archivos descargados se conservan.`,
+        confirmLabel: "Quitar de la lista",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      for (const id of selectedIds) {
+        await onControl(id, action);
+      }
+      clearSelection();
+    } catch (err) {
+      setError(err.message || "No se pudo aplicar la acción");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleAdd(e) {
     e.preventDefault();
@@ -174,27 +246,112 @@ export function DownloadsPanel({
       {error && <p className="dl__error">{error}</p>}
 
       {!available ? (
-        <p className="hint">
-          No hay conexión con Transmission. Asegúrate de que el daemon está
-          corriendo (en el MVP, en tu PC en el puerto 9091) o instálalo como
-          servicio en el dispositivo.
-        </p>
+        <EmptyState
+          icon={<IconWarning size={26} />}
+          tone="warn"
+          title="Transmission no disponible"
+          hint="Asegúrate de que el daemon está corriendo o instálalo como servicio en el dispositivo desde Ajustes → Servicios."
+        />
       ) : items.length === 0 ? (
-        <p className="hint">
-          Sin descargas todavía. Pega un enlace magnet para empezar.
-        </p>
+        <EmptyState
+          icon={<IconDownload size={26} />}
+          title="Sin descargas"
+          hint="Pega un enlace magnet o sube un archivo .torrent para empezar."
+        />
       ) : (
-        <div className="downloads__list">
-          {items.map((item) => (
-            <DownloadRow
-              key={item.id}
-              item={item}
-              onControl={onControl}
-              onReveal={onReveal}
-            />
-          ))}
-        </div>
+        <>
+          {selectedIds.length > 0 && (
+            <div className="files__selbar">
+              <span className="files__selcount">
+                {selectedIds.length} seleccionado{selectedIds.length === 1 ? "" : "s"}
+              </span>
+              <div className="files__selactions">
+                <button
+                  className="btn btn--ghost btn--sm"
+                  onClick={toggleSelectAll}
+                  disabled={busy}
+                >
+                  {allSelected ? "Quitar todo" : "Seleccionar todo"}
+                </button>
+                <button
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => bulkControl("start")}
+                  disabled={busy}
+                >
+                  Reanudar
+                </button>
+                <button
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => bulkControl("stop")}
+                  disabled={busy}
+                >
+                  Pausar
+                </button>
+                <button
+                  className="btn btn--ghost btn--sm icon-btn--danger"
+                  onClick={() => bulkControl("remove")}
+                  disabled={busy}
+                >
+                  Eliminar
+                </button>
+                <button
+                  className="btn btn--ghost btn--sm"
+                  onClick={clearSelection}
+                  disabled={busy}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="downloads__list">
+            {activeItems.map((item) => (
+              <DownloadRow
+                key={item.id}
+                item={item}
+                onControl={onControl}
+                onReveal={onReveal}
+                selected={selected.has(item.id)}
+                onToggleSelect={toggleSelect}
+              />
+            ))}
+            {activeItems.length === 0 && doneItems.length > 0 && (
+              <p className="hint">Sin descargas activas.</p>
+            )}
+          </div>
+
+          {doneItems.length > 0 && (
+            <div className="dl__done">
+              <button
+                type="button"
+                className="dl__done-toggle"
+                onClick={() => setShowDone((v) => !v)}
+                aria-expanded={showDone}
+              >
+                <span className="dl__done-caret">{showDone ? "▾" : "▸"}</span>
+                Finalizados ({doneItems.length})
+              </button>
+              {showDone && (
+                <div className="downloads__list">
+                  {doneItems.map((item) => (
+                    <DownloadRow
+                      key={item.id}
+                      item={item}
+                      onControl={onControl}
+                      onReveal={onReveal}
+                      selected={selected.has(item.id)}
+                      onToggleSelect={toggleSelect}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </>
       )}
+
+      {dialog}
     </div>
   );
 }

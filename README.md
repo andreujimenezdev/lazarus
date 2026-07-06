@@ -1,9 +1,8 @@
 # Lazarus
 
-<!-- Sustituye TU_USUARIO por el owner real del repo al publicar. -->
 [![Licencia: MIT](https://img.shields.io/badge/Licencia-MIT-34d399.svg)](LICENSE)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-34d399.svg)](CONTRIBUTING.md)
-[![CI](https://github.com/TU_USUARIO/lazarus/actions/workflows/ci.yml/badge.svg)](https://github.com/TU_USUARIO/lazarus/actions/workflows/ci.yml)
+[![CI](https://github.com/andreujimenezdev/lazarus/actions/workflows/ci.yml/badge.svg)](https://github.com/andreujimenezdev/lazarus/actions/workflows/ci.yml)
 
 > Resucita tu cajón de e-waste. Convierte móviles y tablets Android viejos en pequeños servidores self-hosted, sin destruir la batería.
 
@@ -95,7 +94,7 @@ bash install/deploy-from-pc.sh
 ```bash
 # 1. Instala Termux desde F-Droid (NO desde Play Store)
 # 2. Lanza el instalador de Lazarus:
-curl -fsSL https://raw.githubusercontent.com/TU_USUARIO/lazarus/main/install/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/andreujimenezdev/lazarus/main/install/install.sh | bash
 ```
 
 El instalador prepara Node, descarga Lazarus, configura el arranque automático (Termux:Boot) y levanta el agente.
