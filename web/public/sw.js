@@ -5,7 +5,7 @@
  * "shell" (HTML/JS/CSS) para que abra rápido aunque la red parpadee. Los datos
  * en vivo siempre vienen del agente, así que no cacheamos /api ni el WebSocket.
  */
-const CACHE = "lazarus-shell-v1";
+const CACHE = "lazarus-shell-v2";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -33,7 +33,8 @@ self.addEventListener("fetch", (event) => {
   // Nunca interceptamos datos en vivo del agente.
   if (url.pathname.startsWith("/api") || url.pathname.startsWith("/ws")) return;
 
-  // Red primero; si falla, tiramos de caché. Cacheamos las respuestas buenas.
+  // Red primero; si falla, tiramos de caché. Solo devolvemos el shell ("/")
+  // en navegaciones de página para no servir HTML como fallback de imágenes/assets.
   event.respondWith(
     fetch(request)
       .then((res) => {
@@ -43,6 +44,12 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(request).then((r) => r || caches.match("/")))
+      .catch(() =>
+        caches.match(request).then((r) => {
+          if (r) return r;
+          if (request.mode === "navigate") return caches.match("/");
+          return new Response("", { status: 503, statusText: "Offline" });
+        }),
+      ),
   );
 });

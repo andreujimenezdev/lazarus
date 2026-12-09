@@ -100,6 +100,12 @@ async function phantomMonitor(sdk) {
   return { state: "unknown", raw: v }; // 'null' u otros
 }
 
+// Caché de 60s para las sondas de sistema (getprop, settings, commandExists):
+// son datos casi estáticos y consultarlos cada 2s desperdicia CPU/batería.
+let probeCache = null;
+let probeCacheAt = 0;
+const PROBE_TTL_MS = 60 * 1000;
+
 export async function getPersistence() {
   const termux = isTermux();
   if (!termux) {
@@ -111,24 +117,31 @@ export async function getPersistence() {
     };
   }
 
-  const [hasTermuxApi, sdk, vendor] = await Promise.all([
-    commandExists("termux-wake-lock"),
-    androidSdk(),
-    deviceVendor(),
-  ]);
-  const phantom = await phantomMonitor(sdk);
+  const now = Date.now();
+  if (!probeCache || now - probeCacheAt >= PROBE_TTL_MS) {
+    const [hasTermuxApi, sdk, vendor] = await Promise.all([
+      commandExists("termux-wake-lock"),
+      androidSdk(),
+      deviceVendor(),
+    ]);
+    const phantom = await phantomMonitor(sdk);
+    probeCache = {
+      arch: process.arch, // 'arm' (32) o 'arm64' (64): mismo agente en ambos
+      androidSdk: sdk,
+      vendor,
+      bootConfigured: bootConfigured(),
+      serviceConfigured: serviceConfigured(),
+      termuxApi: hasTermuxApi,
+      phantomMonitor: phantom,
+    };
+    probeCacheAt = now;
+  }
 
   return {
     isTermux: true,
-    arch: process.arch, // 'arm' (32) o 'arm64' (64): mismo agente en ambos
-    androidSdk: sdk,
-    vendor,
+    ...probeCache,
     agentUptime: Math.round(process.uptime()),
     deviceUptime: Math.round(os.uptime()),
-    bootConfigured: bootConfigured(),
-    serviceConfigured: serviceConfigured(),
-    termuxApi: hasTermuxApi,
-    phantomMonitor: phantom,
   };
 }
 

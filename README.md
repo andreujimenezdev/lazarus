@@ -73,6 +73,20 @@ Un servidor 24/7 siempre enchufado al 100% + calor = batería hinchada en meses.
 
 ## Inicio rápido
 
+### Probar sin móvil (Modo Demo en 10 segundos)
+
+Si solo quieres explorar el panel y sus métricas en vivo desde tu ordenador (sin conectar ningún Android):
+
+```bash
+# 1. Compila el panel web
+cd web && npm ci && npm run build
+
+# 2. Arranca el agente con datos simulados de un Android resucitado
+cd ../agent && npm ci && npm run demo
+```
+
+Abre `http://localhost:8420` (en `localhost` entra directo sin pedir token).
+
 ### Opción A — Un clic desde el PC (recomendada)
 
 Conecta el Android viejo por USB (con **Depuración USB** activada) y ejecuta un
@@ -138,11 +152,15 @@ persistencia** que verifica en vivo lo que puede. Guía completa por fabricante 
 ## Seguridad
 
 El panel exige token en toda la API y el WebSocket (comparación en tiempo
-constante), incluye protección anti-fuerza bruta con bloqueo temporal y alerta,
-cabeceras de seguridad (CSP estricta, anti-clickjacking, etc.) y acceso a
-archivos confinado al NAS. El transporte puede cifrarse por HTTPS (certificado
-propio o autofirmado); para acceso remoto, **Tailscale ya cifra el tránsito**.
-Detalles y recomendaciones en **[docs/seguridad.md](docs/seguridad.md)**.
+constante), salvo desde loopback (el propio dispositivo y el APK launcher). En
+redes domésticas de confianza puede habilitarse el acceso abierto en LAN con
+`LAZARUS_TRUST_LAN=1`. Incluye protección anti-fuerza bruta con bloqueo temporal
+y alerta, validación de `Origin` contra CSRF en peticiones mutables, cabeceras
+de seguridad (CSP estricta, anti-clickjacking, etc.), subidas en streaming sin
+cargar archivos en RAM y acceso a archivos confinado al NAS con validación
+`realpath`/`lstat` contra enlaces simbólicos. El transporte puede cifrarse por
+HTTPS (certificado propio o autofirmado); para acceso remoto, **Tailscale ya
+cifra el tránsito**. Detalles y recomendaciones en **[docs/seguridad.md](docs/seguridad.md)**.
 
 ## Roadmap
 

@@ -1,5 +1,22 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 
+function appendHistoryPoint(prevHistory, point) {
+  if (!prevHistory || !point) return prevHistory;
+  const max = prevHistory.maxPoints || 120;
+  const push = (arr, v) => {
+    const next = [...(arr || []), v ?? null];
+    return next.length > max ? next.slice(next.length - max) : next;
+  };
+  return {
+    ...prevHistory,
+    cpu: push(prevHistory.cpu, point.cpu),
+    memory: push(prevHistory.memory, point.memory),
+    temp: push(prevHistory.temp, point.temp),
+    battery: push(prevHistory.battery, point.battery),
+    timestamps: push(prevHistory.timestamps, point.timestamp),
+  };
+}
+
 /**
  * Conecta con el agente por WebSocket (autenticado por token) y mantiene el
  * último snapshot en estado, además de los jobs de instalación en vivo.
@@ -31,7 +48,14 @@ export function useLazarus(token) {
         try {
           const data = JSON.parse(event.data);
           if (data.type === "snapshot") {
-            setSnapshot(data);
+            setSnapshot((prev) => {
+              const history = data.history
+                ? data.history
+                : data.historyPoint
+                  ? appendHistoryPoint(prev?.history, data.historyPoint)
+                  : prev?.history;
+              return { ...data, history };
+            });
             if (data.suite) setSuite(data.suite);
           } else if (data.type === "job" && data.job) {
             setJobs((prev) => ({ ...prev, [data.job.id]: data.job }));
@@ -165,6 +189,23 @@ export function useLazarus(token) {
     return data;
   }, [token]);
 
+  const organizeLibrary = useCallback(
+    async ({ apply = false } = {}) => {
+      const res = await fetch("/api/media/organize", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ apply }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "organize failed");
+      return data;
+    },
+    [token],
+  );
+
   const acquireWakeLock = useCallback(async () => {
     const res = await fetch("/api/persistence/wakelock", {
       method: "POST",
@@ -201,6 +242,7 @@ export function useLazarus(token) {
     installSuite,
     connectTailscale,
     scanJellyfin,
+    organizeLibrary,
     acquireWakeLock,
     addDownload,
     addTorrentFile,

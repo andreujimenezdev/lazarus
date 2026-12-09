@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import exifr from "exifr";
 import Jimp from "jimp";
-import { resolveSafe, getRoot } from "./files.js";
+import { resolveSafeReal, getRoot } from "./files.js";
 import { getSettings } from "../settings/store.js";
 
 /**
@@ -51,7 +51,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CACHE_DIR = path.resolve(__dirname, "../../.lazarus-cache/thumbs");
 const CACHE_CAP_BYTES = 100 * 1024 * 1024; // 100 MB de miniaturas como mucho.
 const GATHER_CAP = 20000; // tope duro de imágenes a recolectar (seguridad).
-const DEFAULT_LIMIT = 6000;
+const DEFAULT_LIMIT = 120;
+const INDEX_TTL_MS = 60 * 1000;
+
+// Caché ligera del escaneo de carpetas para que paginar o reabrir Fotos sea
+// instantáneo sin recorrer el disco completo en cada petición.
+let indexCache = null;
+
+export function invalidateGalleryCache() {
+  indexCache = null;
+}
 
 function isImage(name) {
   const ext = name.split(".").pop()?.toLowerCase() || "";
@@ -78,10 +87,16 @@ export function getGalleryConfig() {
 
 /**
  * Lista las imágenes de una o varias carpetas del NAS (recursivamente),
- * ordenadas por fecha de modificación descendente. Sin argumentos usa las
- * carpetas configuradas en los ajustes; se puede forzar con `folders`/`exclude`.
+ * ordenadas por fecha de modificación descendente, con caché en memoria y
+ * paginación (`offset`, `limit`).
  */
-export async function listGallery({ folders, exclude, limit } = {}) {
+export async function listGallery({
+  folders,
+  exclude,
+  limit,
+  offset = 0,
+  refresh = false,
+} = {}) {
   const cfg = getGalleryConfig();
   const roots = [
     ...new Set((folders && folders.length ? folders.map(normalizeRel) : cfg.folders)),
@@ -89,74 +104,92 @@ export async function listGallery({ folders, exclude, limit } = {}) {
   const excludes = exclude ? exclude.map(normalizeRel).filter(Boolean) : cfg.exclude;
   const root = getRoot();
   const max = Math.max(1, Math.min(GATHER_CAP, Number(limit) || DEFAULT_LIMIT));
+  const start = Math.max(0, Math.floor(Number(offset) || 0));
+  const cacheKey = JSON.stringify({ root, roots, excludes });
 
-  const isExcluded = (rel) => {
-    const r = normalizeRel(rel);
-    return excludes.some((ex) => r === ex || r.startsWith(`${ex}/`));
-  };
+  let found;
+  const now = Date.now();
+  if (
+    !refresh &&
+    indexCache &&
+    indexCache.key === cacheKey &&
+    now - indexCache.at < INDEX_TTL_MS
+  ) {
+    found = indexCache.found;
+  } else {
+    const isExcluded = (rel) => {
+      const r = normalizeRel(rel);
+      return excludes.some((ex) => r === ex || r.startsWith(`${ex}/`));
+    };
 
-  const seen = new Set(); // evita duplicados si dos carpetas se solapan
-  const found = [];
+    const seen = new Set(); // evita duplicados si dos carpetas se solapan
+    found = [];
 
-  async function walk(dir) {
-    if (found.length >= GATHER_CAP) return;
-    const relDir = normalizeRel(path.relative(root, dir));
-    if (relDir && isExcluded(relDir)) return;
-    let entries;
-    try {
-      entries = await fsp.readdir(dir, { withFileTypes: true });
-    } catch {
-      return; // permisos, enlaces rotos, etc.
-    }
-    for (const entry of entries) {
+    async function walk(dir) {
       if (found.length >= GATHER_CAP) return;
-      const name = entry.name;
-      if (name.startsWith(".")) continue; // ocultos
-      if (entry.isSymbolicLink()) continue; // no seguimos enlaces (seguridad)
-      const full = path.join(dir, name);
-      if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(name.toLowerCase())) continue;
-        await walk(full);
-      } else if (entry.isFile() && isImage(name)) {
-        const rel = path.relative(root, full).split(path.sep).join("/");
-        if (seen.has(rel)) continue;
-        let st;
-        try {
-          st = await fsp.stat(full);
-        } catch {
-          continue;
+      const relDir = normalizeRel(path.relative(root, dir));
+      if (relDir && isExcluded(relDir)) return;
+      let entries;
+      try {
+        entries = await fsp.readdir(dir, { withFileTypes: true });
+      } catch {
+        return; // permisos, enlaces rotos, etc.
+      }
+      for (const entry of entries) {
+        if (found.length >= GATHER_CAP) return;
+        const name = entry.name;
+        if (name.startsWith(".")) continue; // ocultos
+        if (entry.isSymbolicLink()) continue; // no seguimos enlaces (seguridad)
+        const full = path.join(dir, name);
+        if (entry.isDirectory()) {
+          if (SKIP_DIRS.has(name.toLowerCase())) continue;
+          await walk(full);
+        } else if (entry.isFile() && isImage(name)) {
+          const rel = path.relative(root, full).split(path.sep).join("/");
+          if (seen.has(rel)) continue;
+          let st;
+          try {
+            st = await fsp.stat(full);
+          } catch {
+            continue;
+          }
+          seen.add(rel);
+          found.push({ path: rel, name, size: st.size, mtime: st.mtimeMs });
         }
-        seen.add(rel);
-        found.push({ path: rel, name, size: st.size, mtime: st.mtimeMs });
       }
     }
+
+    for (const r of roots) {
+      let base;
+      try {
+        ({ abs: base } = await resolveSafeReal(r, { mustExist: true })); // confina al root del NAS
+      } catch {
+        continue;
+      }
+      try {
+        const st = await fsp.stat(base);
+        if (!st.isDirectory()) continue;
+      } catch {
+        continue; // carpeta inexistente: la ignoramos sin romper
+      }
+      await walk(base);
+    }
+
+    found.sort((a, b) => b.mtime - a.mtime);
+    indexCache = { key: cacheKey, at: now, found };
   }
 
-  for (const r of roots) {
-    let base;
-    try {
-      base = resolveSafe(r); // confina al root del NAS; descarta rutas inválidas
-    } catch {
-      continue;
-    }
-    try {
-      const st = await fsp.stat(base);
-      if (!st.isDirectory()) continue;
-    } catch {
-      continue; // carpeta inexistente: la ignoramos sin romper
-    }
-    await walk(base);
-  }
-
-  found.sort((a, b) => b.mtime - a.mtime);
-  const items = found.slice(0, max);
+  const items = found.slice(start, start + max);
   return {
     root,
     folders: roots,
     exclude: excludes,
+    offset: start,
+    limit: max,
     count: items.length,
     total: found.length,
-    truncated: found.length > items.length,
+    hasMore: start + items.length < found.length,
+    truncated: start + items.length < found.length,
     items,
   };
 }
@@ -248,7 +281,7 @@ async function maybePruneCache() {
  * hace falta). El llamante la sirve con res.sendFile().
  */
 export async function getThumbnail({ path: relative, width = 320 }) {
-  const abs = resolveSafe(relative);
+  const { abs } = await resolveSafeReal(relative, { mustExist: true });
   const st = await fsp.stat(abs);
   if (st.isDirectory()) {
     const err = new Error("es un directorio");

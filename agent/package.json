@@ -1,12 +1,13 @@
 {
   "name": "lazarus-agent",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "description": "Agente de Lazarus: corre en Termux y expone metricas y gestion de servicios del dispositivo.",
   "type": "module",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
+    "demo": "node src/demo.js",
     "test": "node --test"
   },
   "engines": {

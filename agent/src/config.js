@@ -1,15 +1,23 @@
 export const config = {
   port: Number(process.env.LAZARUS_PORT) || 8420,
   host: process.env.LAZARUS_HOST || "0.0.0.0",
-  // Fuente de métricas: "local" (lee /proc del propio dispositivo, modo normal
-  // en Termux) o "adb" (modo agentless: lee un Android conectado por ADB).
-  source: process.env.LAZARUS_SOURCE === "adb" ? "adb" : "local",
-  // Confianza en la red local: si está activo (por defecto), las conexiones
-  // desde el propio dispositivo (loopback) y desde la LAN privada entran sin
-  // token. El acceso remoto (IP pública o Tailscale) siempre exige token.
-  // Desactívalo con LAZARUS_TRUST_LAN=0 para exigir token también en la LAN.
-  trustLan: process.env.LAZARUS_TRUST_LAN !== "0" &&
-    process.env.LAZARUS_TRUST_LAN !== "false",
+  // Fuente de métricas:
+  //  - "local": lee /proc del propio dispositivo (modo normal en Termux)
+  //  - "adb":   modo agentless (lee un Android conectado por USB/ADB)
+  //  - "mock":  modo demo sin dispositivo físico (ideal para pruebas/portfolio)
+  source: ["adb", "mock"].includes(process.env.LAZARUS_SOURCE)
+    ? process.env.LAZARUS_SOURCE
+    : "local",
+  // Confianza en la red local: desactivada por defecto por seguridad. Loopback
+  // (el propio dispositivo y el APK launcher) siempre entra sin token; cualquier
+  // otro equipo (LAN o remoto) debe presentar token salvo que el usuario active
+  // explícitamente LAZARUS_TRUST_LAN=1 en una red doméstica de confianza.
+  trustLan:
+    process.env.LAZARUS_TRUST_LAN === "1" ||
+    process.env.LAZARUS_TRUST_LAN === "true",
+  // Tamaño máximo por subida de archivo al NAS (bytes; por defecto 4 GiB).
+  uploadMaxBytes:
+    Number(process.env.LAZARUS_UPLOAD_MAX_BYTES) || 4 * 1024 * 1024 * 1024,
   // Cada cuanto se difunden metricas a los clientes conectados (ms).
   metricsIntervalMs: Number(process.env.LAZARUS_METRICS_INTERVAL) || 2000,
   // Umbral de temperatura de bateria (°C) a partir del cual se avisa.

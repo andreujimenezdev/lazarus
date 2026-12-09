@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -18,6 +19,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
@@ -65,6 +67,8 @@ class MainActivity : ComponentActivity() {
         private const val DEFAULT_URL = "http://127.0.0.1:8420/"
         // Base del agente local para enviar los torrents capturados del sistema.
         private const val AGENT = "http://127.0.0.1:8420"
+        // Límite de seguridad al leer un .torrent desde el proveedor de archivos.
+        private const val MAX_TORRENT_BYTES = 10 * 1024 * 1024
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -75,7 +79,18 @@ class MainActivity : ComponentActivity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
-            webViewClient = WebViewClient()
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): Boolean {
+                    val scheme = request?.url?.scheme?.lowercase()
+                    // Solo permitimos http/https dentro del WebView; bloquea file:// o javascript:
+                    return scheme != "http" && scheme != "https"
+                }
+            }
             // El WebChromeClient por defecto NO abre selector de archivos: hay que
             // implementar onShowFileChooser para que <input type="file"> funcione.
             webChromeClient = object : WebChromeClient() {
@@ -167,11 +182,7 @@ class MainActivity : ComponentActivity() {
 
     private fun sendTorrentFromUri(uri: Uri) {
         thread {
-            val bytes = try {
-                contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            } catch (e: Exception) {
-                null
-            }
+            val bytes = readBoundedBytes(uri, MAX_TORRENT_BYTES)
             val ok = if (bytes != null && bytes.isNotEmpty()) {
                 postBytes("$AGENT/api/downloads/file", bytes)
             } else {
@@ -180,6 +191,26 @@ class MainActivity : ComponentActivity() {
             afterAdd(ok)
         }
     }
+
+    /** Lee un stream con tope de tamaño para evitar OOM con archivos enormes. */
+    private fun readBoundedBytes(uri: Uri, maxBytes: Int): ByteArray? =
+        try {
+            contentResolver.openInputStream(uri)?.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+        } catch (e: Exception) {
+            null
+        }
 
     /** Muestra el resultado y lleva al usuario al panel para ver el progreso. */
     private fun afterAdd(ok: Boolean) {
@@ -372,9 +403,16 @@ class MainActivity : ComponentActivity() {
             .setView(container)
             .setPositiveButton("Conectar") { _, _ ->
                 val value = input.text.toString().trim()
-                if (value.isNotBlank()) {
+                val lower = value.lowercase()
+                if (lower.startsWith("http://") || lower.startsWith("https://")) {
                     prefs.edit().putString("server_url", value).apply()
                     webView.loadUrl(value)
+                } else {
+                    Toast.makeText(
+                        this,
+                        "La URL debe empezar por http:// o https://",
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
             }
             .setCancelable(prefs.getString("server_url", null) != null)

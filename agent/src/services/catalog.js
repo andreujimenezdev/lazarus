@@ -152,11 +152,11 @@ export const catalog = [
     steps: [
       { name: "Instalando Syncthing", run: "pkg install -y syncthing" },
       {
-        // Genera la config y abre la GUI a la red local (por defecto escucha solo
-        // en 127.0.0.1, inaccesible desde otros equipos). Ver README: conviene
-        // poner contraseña a la GUI tras el primer acceso.
-        name: "Configurando acceso desde la red",
-        run: 'CFG="$HOME/.config/syncthing"; mkdir -p "$CFG"; syncthing generate --home="$CFG" >/dev/null 2>&1 || syncthing -generate="$CFG" >/dev/null 2>&1 || true; if [ -f "$CFG/config.xml" ]; then sed -i "s#<address>127.0.0.1:8384</address>#<address>0.0.0.0:8384</address>#" "$CFG/config.xml"; echo "GUI accesible en la red (0.0.0.0:8384)"; else echo "config.xml se generará en el primer arranque (GUI quedará en 127.0.0.1 hasta editarla)"; fi',
+        // Genera la config manteniendo la GUI en loopback (127.0.0.1:8384) por
+        // seguridad hasta que el usuario ponga contraseña. Ver README para
+        // abrirla a la LAN o acceder por túnel/Tailscale.
+        name: "Generando configuración segura",
+        run: 'CFG="$HOME/.config/syncthing"; mkdir -p "$CFG"; syncthing generate --home="$CFG" >/dev/null 2>&1 || syncthing -generate="$CFG" >/dev/null 2>&1 || true; echo "GUI configurada en loopback (127.0.0.1:8384). Configura usuario y contraseña antes de exponerla en la LAN."',
       },
     ],
     start:
@@ -199,9 +199,10 @@ export const catalog = [
       },
     ],
     // Monta las fotos del Android (/storage/emulated/0) dentro de la proot como
-    // originales; SQLite por defecto; GUI en 0.0.0.0:2342. Contraseña inicial: lazarus.
+    // originales; SQLite por defecto; GUI en 127.0.0.1:2342 con contraseña
+    // aleatoria generada en el primer arranque y guardada con permisos 0600.
     start:
-      "proot-distro login debian --bind /storage/emulated/0:/photos -- bash -lc 'export PHOTOPRISM_HTTP_HOST=0.0.0.0 PHOTOPRISM_HTTP_PORT=2342 PHOTOPRISM_DATABASE_DRIVER=sqlite PHOTOPRISM_STORAGE_PATH=/opt/photoprism/storage PHOTOPRISM_ORIGINALS_PATH=/photos PHOTOPRISM_ADMIN_PASSWORD=lazarus; mkdir -p \"$PHOTOPRISM_STORAGE_PATH\"; exec photoprism start'",
+      "proot-distro login debian --bind /storage/emulated/0:/photos -- bash -lc 'PASS_FILE=/opt/photoprism/storage/.admin-pass; mkdir -p /opt/photoprism/storage; if [ ! -f \"$PASS_FILE\" ]; then (head -c 18 /dev/urandom | base64 | tr -dc A-Za-z0-9 | head -c 16) > \"$PASS_FILE\"; chmod 600 \"$PASS_FILE\"; fi; export PHOTOPRISM_HTTP_HOST=127.0.0.1 PHOTOPRISM_HTTP_PORT=2342 PHOTOPRISM_DATABASE_DRIVER=sqlite PHOTOPRISM_STORAGE_PATH=/opt/photoprism/storage PHOTOPRISM_ORIGINALS_PATH=/photos PHOTOPRISM_ADMIN_PASSWORD=\"$(cat \"$PASS_FILE\")\"; exec photoprism start'",
     stop: "pkill -f photoprism",
     port: 2342,
     docsUrl:

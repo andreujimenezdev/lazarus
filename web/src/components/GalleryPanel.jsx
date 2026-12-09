@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   IconClose,
   IconArrowDown,
@@ -8,6 +8,8 @@ import {
   IconCheck,
 } from "./icons.jsx";
 import { EmptyState, GallerySkeleton } from "./States.jsx";
+
+const PAGE_SIZE = 120;
 
 /**
  * Galería de fotos estilo Immich sobre el NAS. Pide al agente la lista de
@@ -43,11 +45,15 @@ function dayLabel(ms) {
 
 export function GalleryPanel({ token }) {
   const [data, setData] = useState(null);
+  const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
-  const [lightbox, setLightbox] = useState(null); // índice en data.items
+  const [lightbox, setLightbox] = useState(null); // índice en items
   const [showPicker, setShowPicker] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const refreshNextRef = useRef(false);
+  const sentinelRef = useRef(null);
 
   const authFetch = useCallback(
     (url, opts = {}) =>
@@ -60,10 +66,13 @@ export function GalleryPanel({ token }) {
 
   useEffect(() => {
     let alive = true;
+    const refresh = refreshNextRef.current;
+    refreshNextRef.current = false;
     setLoading(true);
     setError("");
-    // Sin ?path=: el agente usa las carpetas configuradas en ajustes.
-    authFetch(`/api/files/gallery`)
+    const qs = new URLSearchParams({ limit: String(PAGE_SIZE), offset: "0" });
+    if (refresh) qs.set("refresh", "1");
+    authFetch(`/api/files/gallery?${qs}`)
       .then(async (res) => {
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
@@ -72,7 +81,9 @@ export function GalleryPanel({ token }) {
         return res.json();
       })
       .then((json) => {
-        if (alive) setData(json);
+        if (!alive) return;
+        setData(json);
+        setItems(json.items || []);
       })
       .catch((err) => {
         if (alive) setError(err.message || "No se pudieron cargar las fotos");
@@ -85,7 +96,43 @@ export function GalleryPanel({ token }) {
     };
   }, [authFetch, reloadKey]);
 
-  const items = data?.items || [];
+  const hasMore = Boolean(data?.hasMore && items.length < (data?.total || 0));
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || loading || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      const qs = new URLSearchParams({
+        limit: String(PAGE_SIZE),
+        offset: String(items.length),
+      });
+      const res = await authFetch(`/api/files/gallery?${qs}`);
+      if (!res.ok) throw new Error(`Error ${res.status}`);
+      const json = await res.json();
+      setData(json);
+      setItems((prev) => [...prev, ...(json.items || [])]);
+    } catch (err) {
+      setError(err.message || "No se pudieron cargar más fotos");
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [authFetch, hasMore, items.length, loading, loadingMore]);
+
+  // Carga incremental automática al acercarse al final de la galería.
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore || typeof IntersectionObserver === "undefined") {
+      return undefined;
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) loadMore();
+      },
+      { rootMargin: "300px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [hasMore, loadMore]);
 
   function thumbHref(item) {
     return `/api/files/thumb?path=${encodeURIComponent(item.path)}&w=320&v=${Math.round(item.mtime)}&token=${encodeURIComponent(token)}`;
@@ -117,7 +164,7 @@ export function GalleryPanel({ token }) {
           {data && !error ? (
             <>
               <span className="gallery__count">{data.total} fotos</span>
-              {data.truncated && ` · mostrando las ${data.count} más recientes`}
+              {items.length < data.total && ` · mostrando ${items.length}`}
             </>
           ) : (
             <span className="gallery__count">Fotos</span>
@@ -133,15 +180,28 @@ export function GalleryPanel({ token }) {
             </span>
           )}
         </p>
-        <button
-          className="btn btn--ghost btn--sm"
-          onClick={() => setShowPicker(true)}
-          type="button"
-        >
-          <span className="inline-ico">
-            <IconFolder size={15} /> Carpetas
-          </span>
-        </button>
+        <div className="files__actions">
+          <button
+            className="btn btn--ghost btn--sm"
+            onClick={() => {
+              refreshNextRef.current = true;
+              setReloadKey((k) => k + 1);
+            }}
+            disabled={loading}
+            type="button"
+          >
+            Actualizar
+          </button>
+          <button
+            className="btn btn--ghost btn--sm"
+            onClick={() => setShowPicker(true)}
+            type="button"
+          >
+            <span className="inline-ico">
+              <IconFolder size={15} /> Carpetas
+            </span>
+          </button>
+        </div>
       </div>
 
       {error && <p className="dl__error">{error}</p>}
@@ -179,6 +239,21 @@ export function GalleryPanel({ token }) {
             </div>
           </div>
         ))
+      )}
+
+      {!loading && hasMore && (
+        <div ref={sentinelRef} style={{ textAlign: "center", padding: "12px 0" }}>
+          <button
+            className="btn btn--ghost btn--sm"
+            onClick={loadMore}
+            disabled={loadingMore}
+            type="button"
+          >
+            {loadingMore
+              ? "Cargando más…"
+              : `Cargar más (${data.total - items.length} restantes)`}
+          </button>
+        </div>
       )}
 
       {lightbox != null && items[lightbox] && (

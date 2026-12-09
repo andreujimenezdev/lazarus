@@ -5,7 +5,42 @@ Todos los cambios notables de este proyecto se documentan aquí.
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/)
 y el proyecto se adhiere a [Versionado Semántico](https://semver.org/lang/es/).
 
-## [Sin publicar]
+## [0.4.0] - 2026-12-07
+
+### Añadido
+- **Modo demo sin dispositivo físico (`npm run demo` / `LAZARUS_SOURCE=mock`)**:
+  simula un Android resucitado (métricas en vivo, batería, sparklines, descargas,
+  servicios, Tailscale y persistencia) para probar el panel en segundos desde un PC.
+- **Organizador de biblioteca para Jellyfin** (`POST /api/media/organize` + panel
+  Multimedia): plan dry-run revisable que normaliza `Cap.NNN`/`1x03` a `SxxEyy`,
+  estructura temporadas/películas, elimina `.url` y respeta descargas `.part`.
+- **Protección CSRF (`originGuard`)** en mutaciones `/api/*` y validación de
+  enlaces simbólicos (`realpath`/`lstat`) en todas las operaciones del NAS y galería.
+- **Subidas en streaming** en `POST /api/files/upload` con fichero temporal
+  `.part` atómico, límite de tamaño (`413`) y limpieza ante abortos del cliente.
+- **Batería de tests ampliada** (42 tests con `node --test`) cubriendo archivos,
+  symlinks, subidas, seguridad, Battery Guardian, ajustes, organizador, modo demo
+  e integración HTTP.
+
+### Cambiado
+- **Seguridad por defecto endurecida**: `trustLan` desactivado por defecto
+  (loopback sigue entrando directo; LAN abierta opcional vía `LAZARUS_TRUST_LAN=1`),
+  y Syncthing/PhotoPrism restringidos a `127.0.0.1` (con contraseña aleatoria en
+  PhotoPrism).
+- **Arquitectura modular del agente**: `agent/src/index.js` dividido en `app.js`,
+  routers por dominio (`routes/*`) y `settings/sanitize.js`. Versiones alineadas
+  a `0.4.0` y CI actualizada a Node 22 LTS con `npm ci`.
+- **Bucle de métricas *single-flight*** con aislamiento de fallos por subsistema.
+
+### Corregido
+- **Battery Guardian**: conserva `pausedIds` (y los persiste en disco) si
+  Transmission está caído o falla un `start`, reintentando en el siguiente tick,
+  y libera correctamente los torrents al desactivar el guardián mientras retenía
+  descargas.
+- **Indicador compacto de batería en Inicio**: corregida la lectura de
+  `battery.level` (antes `battery.percent`).
+
+## [0.3.0]
 
 ### Corregido
 - **Login de token mostrado por error cuando el agente no responde**: al abrir
